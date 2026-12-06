@@ -1,0 +1,40 @@
+# Secrets & environment
+.env
+.env.*
+*.pem
+*.key
+secrets.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+ENV/
+
+# Testing & tooling
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# OS & editor files
+.DS_Store
+._*
+Thumbs.db
+.vscode/
+.idea/
+
+# Local temp & audio test outputs
+tmp/
+*.tmp
+*.json.tmp
+library_index.json
+.gradio/
+flagged/
