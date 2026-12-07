@@ -7,7 +7,12 @@ import unittest
 from pathlib import Path
 
 from pipeline.config import ALL_FOLDERS_LABEL
-from pipeline.scanner import fallback_parse_filename, list_subfolders_choices
+from pipeline.scanner import (
+    fallback_parse_filename,
+    inspect_source_dir,
+    list_drive_folders,
+    list_subfolders_choices,
+)
 
 
 class TestFallbackParseFilename(unittest.TestCase):
@@ -54,6 +59,34 @@ class TestListSubfoldersChoices(unittest.TestCase):
 
     def test_missing_dir_returns_default_only(self) -> None:
         self.assertEqual(list_subfolders_choices("/nonexistent/path/xyz"), [ALL_FOLDERS_LABEL])
+
+
+class TestDriveAndSourceHelpers(unittest.TestCase):
+    def test_list_drive_folders_filters_hidden_and_files(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "Musik_Originale").mkdir()
+            (root / "Test_Alben").mkdir()
+            (root / ".hidden").mkdir()
+            (root / "readme.txt").write_text("hi", encoding="utf-8")
+
+            folders = list_drive_folders(str(root))
+            self.assertEqual(
+                folders,
+                [str(root / "Musik_Originale"), str(root / "Test_Alben")],
+            )
+
+    def test_inspect_source_dir_missing_and_ready(self) -> None:
+        self.assertIn("⚠️", inspect_source_dir("/nonexistent/folder/123"))
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "Album 1").mkdir()
+            (root / "Album 2").mkdir()
+            (root / "single.flac").write_bytes(b"")
+            status = inspect_source_dir(str(root))
+            self.assertIn("✅", status)
+            self.assertIn("2 Unterordner", status)
+            self.assertIn("1 direkte Audiodateien", status)
 
 
 if __name__ == "__main__":

@@ -18,13 +18,58 @@ from pipeline.config import (
 from pipeline.gemini_client import enrich_table_with_gemini
 from pipeline.index_store import check_orphans, delete_orphans
 from pipeline.processor import run_processing
-from pipeline.scanner import list_subfolders_choices, scan_library
+from pipeline.scanner import (
+    inspect_source_dir,
+    list_drive_folders,
+    list_subfolders_choices,
+    scan_library,
+)
+
+CUSTOM_CSS = """
+.step-card {
+    border: 1px solid var(--border-color-primary);
+    border-radius: 12px;
+    padding: 16px 18px;
+    margin-bottom: 14px;
+    background: var(--background-fill-secondary);
+}
+.step-header h3 {
+    margin-top: 0 !important;
+    margin-bottom: 4px !important;
+}
+.step-header p {
+    margin-top: 0 !important;
+    opacity: 0.85;
+}
+"""
 
 
-def list_subfolders(source_dir: str):
-    """Gradio callback to populate the subfolder dropdown."""
+def refresh_drive_and_subfolders(source_dir: str):
+    """Refresh top-level MyDrive folders, source status, and album/subfolder choices."""
+    drive_folders = list_drive_folders()
     subs = list_subfolders_choices(source_dir)
-    return gr.update(choices=subs, value=subs[0])
+    status = inspect_source_dir(source_dir)
+    selected_drive = source_dir if source_dir in drive_folders else None
+    return (
+        gr.update(choices=drive_folders, value=selected_drive),
+        gr.update(choices=subs, value=subs[0]),
+        status,
+    )
+
+
+def on_drive_folder_pick(picked_folder: str | None, current_source: str):
+    """Apply a quick-picked Drive folder to the source path and refresh its subfolders."""
+    new_source = picked_folder or current_source
+    subs = list_subfolders_choices(new_source)
+    status = inspect_source_dir(new_source)
+    return new_source, gr.update(choices=subs, value=subs[0]), status
+
+
+def on_source_dir_check(source_dir: str):
+    """Check manually entered source path and refresh subfolder choices."""
+    subs = list_subfolders_choices(source_dir)
+    status = inspect_source_dir(source_dir)
+    return gr.update(choices=subs, value=subs[0]), status
 
 
 def scan_library_ui(
@@ -62,61 +107,169 @@ def run_processing_ui(df, source_dir: str, target_dir: str, codec_choice: str, p
 
 
 def create_app() -> gr.Blocks:
-    """Build and return the Gradio Blocks application."""
+    """Build and return the guided 4-step Gradio Blocks application."""
     has_gemini_key = bool(load_gemini_api_key())
+    initial_drive_folders = list_drive_folders()
+    initial_subs = list_subfolders_choices(DEFAULT_SOURCE_DIR)
+    initial_status = inspect_source_dir(DEFAULT_SOURCE_DIR)
 
     with gr.Blocks(title="Evermusic Library Pipeline") as demo:
-        gr.Markdown("## Evermusic Cloud-Pipeline (Read-Only Backup → Komprimierte Bibliothek)")
+        gr.Markdown(
+            """
+            # 🎵 Evermusic Cloud-Pipeline
+            **Sicherer Read-Only-Workflow:** Deine Originaldateien werden **niemals** verändert oder gelöscht.
+            Du kannst problemlos mit **2–3 Test-Alben** starten – bereits verarbeitete Tracks werden später automatisch übersprungen.
+            """
+        )
 
-        with gr.Row():
-            source_input = gr.Textbox(label="Quellordner (Read-Only Backup)", value=DEFAULT_SOURCE_DIR)
-            target_input = gr.Textbox(label="Zielordner (für Evermusic)", value=DEFAULT_TARGET_DIR)
-
-        with gr.Tab("1. Scan, Review & Konvertieren"):
-            with gr.Row():
-                subfolder_dd = gr.Dropdown(
-                    label="Bereich / Test-Album",
-                    choices=[ALL_FOLDERS_LABEL],
-                    value=ALL_FOLDERS_LABEL,
-                    scale=3,
+        with gr.Tab("🎵 Musik verarbeiten"):
+            # --- SCHRITT 1 ---
+            with gr.Group(elem_classes=["step-card"]):
+                gr.Markdown(
+                    """
+                    ### Schritt 1 · Ordner & Test-Album auswählen
+                    Wähle deinen Musik-Ordner aus Google Drive (oder gib den Pfad direkt ein) und entscheide, ob du nur ein Test-Album oder alles scannen willst.
+                    """,
+                    elem_classes=["step-header"],
                 )
-                refresh_btn = gr.Button("Ordner laden", scale=1)
+                with gr.Row():
+                    drive_picker_dd = gr.Dropdown(
+                        label="Schnellauswahl aus deinem Google Drive (MyDrive)",
+                        choices=initial_drive_folders,
+                        value=DEFAULT_SOURCE_DIR if DEFAULT_SOURCE_DIR in initial_drive_folders else None,
+                        allow_custom_value=False,
+                        interactive=True,
+                        scale=4,
+                    )
+                    refresh_drive_btn = gr.Button("🔄 Drive-Ordner neu laden", scale=1)
 
-            with gr.Row():
-                codec_dd = gr.Dropdown(
-                    label="Ziel-Codec (für Lossless)",
-                    choices=list(CODEC_PROFILES.keys()),
-                    value=DEFAULT_CODEC_PROFILE,
+                source_status_md = gr.Markdown(initial_status)
+
+                with gr.Row():
+                    subfolder_dd = gr.Dropdown(
+                        label="Was möchtest du testen / verarbeiten?",
+                        choices=initial_subs,
+                        value=initial_subs[0],
+                        scale=4,
+                    )
+                    check_src_btn = gr.Button("📂 Unterordner aktualisieren", scale=1)
+
+                with gr.Accordion("📁 Pfade manuell anpassen (Quell- & Zielordner)", open=False):
+                    with gr.Row():
+                        source_input = gr.Textbox(
+                            label="Quellordner (Read-Only Backup)",
+                            value=DEFAULT_SOURCE_DIR,
+                        )
+                        target_input = gr.Textbox(
+                            label="Zielordner (fertige Evermusic-Bibliothek)",
+                            value=DEFAULT_TARGET_DIR,
+                        )
+
+            # --- SCHRITT 2 ---
+            with gr.Group(elem_classes=["step-card"]):
+                gr.Markdown(
+                    """
+                    ### Schritt 2 · Scannen & Vorschau erstellen
+                    Liest alle vorhandenen Tags und erkennt automatisch, was konvertiert (z. B. FLAC/WAV → MP3) und was verlustfrei übernommen wird.
+                    """,
+                    elem_classes=["step-header"],
                 )
-                passthrough_cb = gr.Checkbox(
-                    label="Smart-Passthrough (Lossy nicht neu kodieren)",
-                    value=True,
-                )
-                rescan_cb = gr.Checkbox(
-                    label="Bereits verarbeitete neu scannen (Force)",
-                    value=False,
+                with gr.Accordion(
+                    "⚙️ Qualitäts- & Scan-Einstellungen (Standard: MP3 320k · Smart-Passthrough aktiv)",
+                    open=False,
+                ):
+                    with gr.Row():
+                        codec_dd = gr.Dropdown(
+                            label="Ziel-Codec (für Lossless wie FLAC, WAV, ALAC)",
+                            choices=list(CODEC_PROFILES.keys()),
+                            value=DEFAULT_CODEC_PROFILE,
+                        )
+                        passthrough_cb = gr.Checkbox(
+                            label="Smart-Passthrough (MP3/AAC/Opus nicht neu kodieren)",
+                            value=True,
+                        )
+                        rescan_cb = gr.Checkbox(
+                            label="Bereits verarbeitete Dateien erneut scannen (Force)",
+                            value=False,
+                        )
+
+                scan_btn = gr.Button("🔍 Schritt 2: Ausgewählten Ordner scannen", variant="primary", size="lg")
+                scan_status = gr.Textbox(
+                    label="Scan-Ergebnis",
+                    value="Noch nicht gescannt – wähle oben deinen Ordner und klicke auf Scannen.",
+                    interactive=False,
                 )
 
-            with gr.Row():
-                scan_btn = gr.Button("1. Scannen & Vorschau erstellen", variant="primary")
-                gemini_btn = gr.Button(
-                    "1b. Nur unklare Tracks mit Gemini ergänzen",
-                    interactive=has_gemini_key,
+            # --- SCHRITT 3 ---
+            with gr.Group(elem_classes=["step-card"]):
+                gr.Markdown(
+                    """
+                    ### Schritt 3 · Metadaten prüfen & bei Bedarf anpassen
+                    Jede Zelle in der Tabelle ist direkt editierbar. Über die Checkbox links bestimmst du, welche Tracks verarbeitet werden.
+                    """,
+                    elem_classes=["step-header"],
+                )
+                with gr.Row():
+                    gemini_btn = gr.Button(
+                        "✨ Unklare Tracks automatisch mit Gemini ergänzen",
+                        interactive=has_gemini_key,
+                        scale=2,
+                    )
+                    gemini_hint = gr.Markdown(
+                        "✅ Gemini bereit (`GEMINI_API_KEY` aktiv)."
+                        if has_gemini_key
+                        else "ℹ️ Optional: Für KI-Tagging `GEMINI_API_KEY` in den Colab-Secrets hinterlegen.",
+                    )
+
+                preview_df = gr.Dataframe(
+                    headers=COLUMNS,
+                    datatype=["bool", "str", "str", "str", "str", "str", "str", "str", "str", "str", "str"],
+                    interactive=True,
+                    label="Track-Vorschau",
                 )
 
-            scan_status = gr.Textbox(label="Status", interactive=False)
+            # --- SCHRITT 4 ---
+            with gr.Group(elem_classes=["step-card"]):
+                gr.Markdown(
+                    """
+                    ### Schritt 4 · Für Evermusic konvertieren & speichern
+                    Erzeugt die saubere Ordnerstruktur (`AlbumArtist/Album/01 - Title.ext`) inklusive komprimierter Cover im Zielordner.
+                    """,
+                    elem_classes=["step-header"],
+                )
+                run_btn = gr.Button(
+                    "🚀 Schritt 4: Markierte Tracks konvertieren & speichern",
+                    variant="primary",
+                    size="lg",
+                )
+                run_log = gr.Textbox(
+                    label="Verarbeitungs-Log",
+                    lines=10,
+                    placeholder="Hier erscheint nach dem Start das Protokoll pro Track...",
+                    interactive=False,
+                )
 
-            preview_df = gr.Dataframe(
-                headers=COLUMNS,
-                datatype=["bool", "str", "str", "str", "str", "str", "str", "str", "str", "str", "str"],
-                interactive=True,
-                label="Vorschau (Alle Felder sind direkt editierbar)",
+            # Event Wiring
+            refresh_drive_btn.click(
+                refresh_drive_and_subfolders,
+                inputs=[source_input],
+                outputs=[drive_picker_dd, subfolder_dd, source_status_md],
             )
-
-            run_btn = gr.Button("2. Markierte Tracks konvertieren & speichern", variant="primary")
-            run_log = gr.Textbox(label="Verarbeitungs-Log", lines=10, interactive=False)
-
-            refresh_btn.click(list_subfolders, inputs=[source_input], outputs=[subfolder_dd])
+            drive_picker_dd.change(
+                on_drive_folder_pick,
+                inputs=[drive_picker_dd, source_input],
+                outputs=[source_input, subfolder_dd, source_status_md],
+            )
+            check_src_btn.click(
+                on_source_dir_check,
+                inputs=[source_input],
+                outputs=[subfolder_dd, source_status_md],
+            )
+            source_input.submit(
+                on_source_dir_check,
+                inputs=[source_input],
+                outputs=[subfolder_dd, source_status_md],
+            )
             scan_btn.click(
                 scan_library_ui,
                 inputs=[source_input, target_input, subfolder_dd, codec_dd, passthrough_cb, rescan_cb],
@@ -129,27 +282,41 @@ def create_app() -> gr.Blocks:
                 outputs=[run_log],
             )
 
-        with gr.Tab("2. Cleanup-Check (Verwaiste Dateien)"):
-            gr.Markdown("Findet Dateien in `Musik_Evermusic`, deren Original nicht mehr in `Musik_Originale` liegt.")
-            orphan_btn = gr.Button("Verwaiste Dateien suchen")
-            orphan_status = gr.Textbox(label="Status", interactive=False)
-            orphan_df = gr.Dataframe(
-                headers=ORPHAN_COLUMNS,
-                datatype=["bool", "str", "str"],
-                interactive=True,
-            )
-            del_btn = gr.Button("Markierte aus Musik_Evermusic löschen", variant="stop")
-            del_status = gr.Textbox(label="Ergebnis", interactive=False)
+        with gr.Tab("🧹 Cleanup (Verwaiste Dateien)"):
+            with gr.Group(elem_classes=["step-card"]):
+                gr.Markdown(
+                    """
+                    ### Verwaiste Dateien prüfen
+                    Findet Dateien in `Musik_Evermusic`, deren Original nicht mehr im Quellordner liegt.
+                    Es wird **niemals** etwas automatisch gelöscht – du entscheidest per Haken selbst.
+                    """,
+                    elem_classes=["step-header"],
+                )
+                orphan_btn = gr.Button("🔍 Verwaiste Dateien suchen")
+                orphan_status = gr.Textbox(label="Status", interactive=False)
+                orphan_df = gr.Dataframe(
+                    headers=ORPHAN_COLUMNS,
+                    datatype=["bool", "str", "str"],
+                    interactive=True,
+                    label="Gefundene verwaiste Dateien",
+                )
+                del_btn = gr.Button("🗑️ Markierte aus Musik_Evermusic löschen", variant="stop")
+                del_status = gr.Textbox(label="Ergebnis", interactive=False)
 
-            orphan_btn.click(check_orphans, inputs=[source_input, target_input], outputs=[orphan_df, orphan_status])
-            del_btn.click(delete_orphans, inputs=[orphan_df, target_input], outputs=[del_status])
+                orphan_btn.click(check_orphans, inputs=[source_input, target_input], outputs=[orphan_df, orphan_status])
+                del_btn.click(delete_orphans, inputs=[orphan_df, target_input], outputs=[del_status])
 
     return demo
 
 
 def main() -> None:
     demo = create_app()
-    demo.launch(share=is_colab(), debug=False)
+    theme = gr.themes.Soft(primary_hue="indigo", neutral_hue="slate")
+    try:
+        demo.launch(share=is_colab(), debug=False, theme=theme, css=CUSTOM_CSS)
+    except TypeError:
+        # Fallback for Gradio 4/5 where theme/css are accepted on Blocks rather than launch()
+        demo.launch(share=is_colab(), debug=False)
 
 
 if __name__ == "__main__":

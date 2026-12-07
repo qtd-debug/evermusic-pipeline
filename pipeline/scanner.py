@@ -105,6 +105,40 @@ def fallback_parse_filename(path: Path) -> tuple[str, str, str, str]:
     return "", rest.strip(), disc, track
 
 
+def list_drive_folders(base_dir: str = "/content/drive/MyDrive") -> list[str]:
+    """Return full paths of non-hidden top-level folders inside base_dir (for Drive quick-pick)."""
+    root = Path(clean_str(base_dir))
+    if not root.exists() or not root.is_dir():
+        return []
+    return [
+        str(item)
+        for item in sorted(root.iterdir())
+        if item.is_dir() and not item.name.startswith(".")
+    ]
+
+
+def inspect_source_dir(source_dir: str) -> str:
+    """Return a friendly status summary indicating whether source_dir exists and what it contains."""
+    p = Path(clean_str(source_dir))
+    if not clean_str(source_dir):
+        return "⚠️ Bitte einen Quellordner angeben."
+    if not p.exists():
+        return (
+            f"⚠️ Ordner existiert noch nicht: `{p}` — "
+            "wähle oben einen vorhandenen Google-Drive-Ordner oder lade dort erst 2–3 Test-Alben hoch."
+        )
+    if not p.is_dir():
+        return f"⚠️ Pfad ist kein Ordner: `{p}`"
+
+    subdirs = [d for d in p.iterdir() if d.is_dir() and not d.name.startswith(".")]
+    audio_top = [
+        f
+        for f in p.iterdir()
+        if f.is_file() and not f.name.startswith(".") and f.suffix.lower() in AUDIO_EXTS
+    ]
+    return f"✅ Quellordner bereit: **{len(subdirs)} Unterordner**, {len(audio_top)} direkte Audiodateien gefunden."
+
+
 def list_subfolders_choices(source_dir: str) -> list[str]:
     """Return top-level and second-level non-hidden subfolders for the scope dropdown."""
     p = Path(clean_str(source_dir))
