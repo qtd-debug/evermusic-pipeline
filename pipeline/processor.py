@@ -52,6 +52,7 @@ def run_processing(
     target_dir: str,
     codec_choice: str,
     max_workers: int = 3,
+    force_reprocess: bool = False,
     progress: Callable[..., Any] | None = None,
 ) -> str:
     """Process all checked rows from the preview table into target_dir (never mutating source_dir)."""
@@ -89,6 +90,15 @@ def run_processing(
 
         if not src_path.exists():
             return [f"[FEHLER] Quelle fehlt: {rel_path}"]
+
+        if not force_reprocess:
+            cur_sig = file_signature(src_path)
+            with index_lock:
+                existing = index.get(rel_path)
+            if existing and existing.get("sig") == cur_sig:
+                existing_target = existing.get("target_rel", "")
+                if existing_target and (tgt_root / existing_target).exists():
+                    return [f"[ÜBERSPRUNGEN] {rel_path} (bereits verarbeitet)"]
 
         is_passthrough = clean_str(row["Aktion"]).startswith("Passthrough")
         src_ext = src_path.suffix.lower()
@@ -209,4 +219,6 @@ def run_processing(
             save_index_atomic(tgt_root, index)
 
     ok_count = len([line for line in logs if line.startswith("[OK]")])
-    return f"Fertig! {ok_count}/{total} Tracks erfolgreich ({worker_count} Worker).\n\n" + "\n".join(logs[-60:])
+    skipped_count = len([line for line in logs if line.startswith("[ÜBERSPRUNGEN]")])
+    skip_info = f", {skipped_count} bereits erledigt übersprungen" if skipped_count else ""
+    return f"Fertig! {ok_count}/{total} Tracks neu gespeichert{skip_info} ({worker_count} Worker).\n\n" + "\n".join(logs[-60:])

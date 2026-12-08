@@ -105,16 +105,28 @@ def run_processing_ui(
     target_dir: str,
     codec_choice: str,
     max_workers: int,
+    force_rescan: bool,
     progress=gr.Progress(),
 ):
-    return run_processing(
+    import pandas as pd
+
+    log = run_processing(
         df=df,
         source_dir=source_dir,
         target_dir=target_dir,
         codec_choice=codec_choice,
         max_workers=int(max_workers or 3),
+        force_reprocess=bool(force_rescan),
         progress=progress,
     )
+    if log.startswith("Fertig!"):
+        empty_df = pd.DataFrame(columns=COLUMNS)
+        next_hint = (
+            "✅ Durchgang abgeschlossen! Tabelle wurde automatisch geleert – "
+            "klicke jetzt auf „🔍 Schritt 2: Ausgewählten Ordner scannen“ für den nächsten Batch."
+        )
+        return log, empty_df, next_hint
+    return log, df, gr.update()
 
 
 def bulk_edit_table(df, new_album_artist: str, new_album: str):
@@ -356,8 +368,8 @@ def create_app() -> gr.Blocks:
             gemini_btn.click(enrich_table_ui, inputs=[preview_df], outputs=[preview_df, scan_status])
             run_btn.click(
                 run_processing_ui,
-                inputs=[preview_df, source_input, target_input, codec_dd, workers_slider],
-                outputs=[run_log],
+                inputs=[preview_df, source_input, target_input, codec_dd, workers_slider, rescan_cb],
+                outputs=[run_log, preview_df, scan_status],
             )
 
         with gr.Tab("🧹 Cleanup (Verwaiste Dateien)"):
