@@ -12,6 +12,7 @@ AUDIO_EXTS: set[str] = {
     ".aiff",
     ".aif",
     ".m4a",
+    ".m4b",
     ".alac",
     ".mp3",
     ".ogg",
@@ -19,6 +20,7 @@ AUDIO_EXTS: set[str] = {
     ".aac",
     ".wv",
     ".ape",
+    ".wma",
 }
 
 LOSSY_CODECS: set[str] = {"mp3", "aac", "opus", "vorbis"}

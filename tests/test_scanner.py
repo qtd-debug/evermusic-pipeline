@@ -12,6 +12,7 @@ from pipeline.scanner import (
     inspect_source_dir,
     list_drive_folders,
     list_subfolders_choices,
+    walk_audio_files,
 )
 
 
@@ -87,6 +88,31 @@ class TestDriveAndSourceHelpers(unittest.TestCase):
             self.assertIn("✅", status)
             self.assertIn("2 Unterordner", status)
             self.assertIn("1 direkte Audiodateien", status)
+
+    def test_walk_audio_files_follows_symlinks_avoids_cycles_and_sorts(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            picard = root / "Music Libary (Picard)" / "Artist B"
+            picard.mkdir(parents=True)
+            (picard / "02.flac").write_bytes(b"")
+            (picard / "._02.flac").write_bytes(b"")
+            (picard / "album.cue").write_text("", encoding="utf-8")
+
+            ext_album = root / "External_Album"
+            ext_album.mkdir()
+            (ext_album / "01.mp3").write_bytes(b"")
+
+            scan_dir = root / "MUSIC"
+            scan_dir.mkdir()
+            (scan_dir / "Linked_Picard").symlink_to(root / "Music Libary (Picard)")
+            (scan_dir / "Artist A").symlink_to(ext_album)
+            # Symlink cycle back to scan_dir
+            (scan_dir / "Cycle").symlink_to(scan_dir)
+
+            files, cue_folders, errors = walk_audio_files(scan_dir)
+            self.assertEqual(errors, [])
+            self.assertEqual([f.name for f in files], ["01.mp3", "02.flac"])
+            self.assertEqual(len(cue_folders), 1)
 
 
 if __name__ == "__main__":

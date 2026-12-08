@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from .config import ALL_FOLDERS_LABEL, AUDIO_EXTS, CODEC_PROFILES, COLUMNS, LOSSY_CODECS
 from .index_store import load_index
-from .utils import clean_str, file_signature, parse_num_pair
+from .utils import clean_str, file_signature, parse_num_pair, retry_io
 
 
 def fast_probe_audio(path: Path) -> dict[str, Any]:
@@ -157,6 +157,55 @@ def list_subfolders_choices(source_dir: str) -> list[str]:
     return subs
 
 
+def walk_audio_files(scan_root: Path) -> tuple[list[Path], set[str], list[str]]:
+    """Resiliently walk scan_root with FUSE retries, symlink support, and error reporting."""
+    all_files: list[Path] = []
+    cue_folders: set[str] = set()
+    walk_errors: list[str] = []
+    seen_dirs: set[tuple[int, int]] = set()
+
+    stack: list[Path] = [scan_root]
+    while stack:
+        current = stack.pop()
+        try:
+            st = retry_io(current.stat)
+            dir_key = (st.st_dev, st.st_ino)
+            if dir_key in seen_dirs:
+                continue
+            seen_dirs.add(dir_key)
+            entries = retry_io(lambda c=current: list(os.scandir(c)))
+        except OSError as exc:
+            walk_errors.append(f"{current.name}: {exc}")
+            continue
+
+        subdirs: list[Path] = []
+        files: list[Path] = []
+        for entry in entries:
+            name = entry.name
+            if name.startswith(".") or name.startswith("._"):
+                continue
+            try:
+                if entry.is_dir(follow_symlinks=True):
+                    subdirs.append(Path(entry.path))
+                elif entry.is_file(follow_symlinks=True):
+                    files.append(Path(entry.path))
+            except OSError as exc:
+                walk_errors.append(f"{name}: {exc}")
+
+        if any(f.suffix.lower() == ".cue" for f in files):
+            cue_folders.add(str(current))
+
+        for fpath in sorted(files, key=lambda p: p.name.lower()):
+            if fpath.suffix.lower() in AUDIO_EXTS:
+                all_files.append(fpath)
+
+        # Push in reverse sorted order so LIFO stack processes directories A -> Z
+        for subdir in sorted(subdirs, key=lambda p: p.name.lower(), reverse=True):
+            stack.append(subdir)
+
+    return all_files, cue_folders, walk_errors
+
+
 def scan_library(
     source_dir: str,
     target_dir: str,
@@ -179,22 +228,11 @@ def scan_library(
         return pd.DataFrame(columns=COLUMNS), f"Unterordner nicht gefunden: {scan_root}"
 
     index = load_index(target_dir)
-    all_files: list[Path] = []
-    cue_folders: set[str] = set()
-
-    for root, dirs, files in os.walk(scan_root):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        if any(f.lower().endswith(".cue") for f in files):
-            cue_folders.add(root)
-        for fname in sorted(files):
-            if fname.startswith(".") or fname.startswith("._"):
-                continue
-            fpath = Path(root) / fname
-            if fpath.suffix.lower() in AUDIO_EXTS:
-                all_files.append(fpath)
+    all_files, cue_folders, walk_errors = walk_audio_files(scan_root)
 
     if not all_files:
-        return pd.DataFrame(columns=COLUMNS), "Keine Audiodateien in diesem Ordner gefunden."
+        err_hint = f" (Lese-Fehler: {'; '.join(walk_errors[:3])})" if walk_errors else ""
+        return pd.DataFrame(columns=COLUMNS), f"Keine Audiodateien in diesem Ordner gefunden.{err_hint}"
 
     skipped = 0
     to_probe: list[tuple[Path, str]] = []
@@ -280,8 +318,9 @@ def scan_library(
     df = pd.DataFrame(rows, columns=COLUMNS)
     unclear_cnt = sum("KI-Check" in r["Hinweis"] for r in rows)
     extra = f" | Noch {remaining_after_batch} weitere offen für die nächsten Durchgänge." if remaining_after_batch else ""
+    err_note = f" | ⚠️ {len(walk_errors)} Ordner nicht lesbar ({walk_errors[0]})" if walk_errors else ""
     msg = (
         f"Scan fertig: {len(rows)} Dateien bereit ({unclear_cnt} unklar), "
-        f"{skipped} bereits erledigt.{extra}"
+        f"{skipped} bereits erledigt.{extra}{err_note}"
     )
     return df, msg
