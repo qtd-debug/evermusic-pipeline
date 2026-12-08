@@ -9,7 +9,7 @@ from typing import Any, Callable
 from .config import load_gemini_api_key
 from .utils import clean_str, to_bool
 
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_BATCH_SIZE = 25
 
 

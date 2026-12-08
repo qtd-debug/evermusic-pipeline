@@ -79,6 +79,7 @@ def scan_library_ui(
     codec_choice: str,
     smart_passthrough: bool,
     force_rescan: bool,
+    max_tracks: int,
     progress=gr.Progress(),
 ):
     return scan_library(
@@ -88,6 +89,7 @@ def scan_library_ui(
         codec_choice=codec_choice,
         smart_passthrough=smart_passthrough,
         force_rescan=force_rescan,
+        max_tracks=int(max_tracks or 0),
         progress=progress,
     )
 
@@ -174,6 +176,15 @@ def create_app() -> gr.Blocks:
                     """,
                     elem_classes=["step-header"],
                 )
+                with gr.Row():
+                    max_tracks_num = gr.Number(
+                        label="Max. neue Tracks pro Durchgang (0 = alle auf einmal; empfohlen: 200–300)",
+                        value=250,
+                        minimum=0,
+                        step=50,
+                        precision=0,
+                    )
+
                 with gr.Accordion(
                     "⚙️ Qualitäts- & Scan-Einstellungen (Standard: MP3 320k · Smart-Passthrough aktiv)",
                     open=False,
@@ -272,7 +283,7 @@ def create_app() -> gr.Blocks:
             )
             scan_btn.click(
                 scan_library_ui,
-                inputs=[source_input, target_input, subfolder_dd, codec_dd, passthrough_cb, rescan_cb],
+                inputs=[source_input, target_input, subfolder_dd, codec_dd, passthrough_cb, rescan_cb, max_tracks_num],
                 outputs=[preview_df, scan_status],
             )
             gemini_btn.click(enrich_table_ui, inputs=[preview_df], outputs=[preview_df, scan_status])

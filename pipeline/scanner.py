@@ -161,6 +161,7 @@ def scan_library(
     codec_choice: str,
     smart_passthrough: bool,
     force_rescan: bool,
+    max_tracks: int = 0,
     progress: Callable[..., Any] | None = None,
 ):
     """Scan source_dir (read-only), skip unchanged indexed files, and return preview DataFrame."""
@@ -202,6 +203,12 @@ def scan_library(
                 skipped += 1
                 continue
         to_probe.append((fpath, rel_path))
+
+    remaining_after_batch = 0
+    limit = int(max_tracks or 0)
+    if limit > 0 and len(to_probe) > limit:
+        remaining_after_batch = len(to_probe) - limit
+        to_probe = to_probe[:limit]
 
     def probe_worker(item: tuple[Path, str]) -> dict[str, Any]:
         fpath, rel_path = item
@@ -261,8 +268,9 @@ def scan_library(
     rows.sort(key=lambda r: r["Quellpfad"])
     df = pd.DataFrame(rows, columns=COLUMNS)
     unclear_cnt = sum("KI-Check" in r["Hinweis"] for r in rows)
+    extra = f" | Noch {remaining_after_batch} weitere offen für die nächsten Durchgänge." if remaining_after_batch else ""
     msg = (
         f"Scan fertig: {len(rows)} Dateien bereit ({unclear_cnt} unklar), "
-        f"{skipped} bereits im Index übersprungen."
+        f"{skipped} bereits erledigt.{extra}"
     )
     return df, msg
