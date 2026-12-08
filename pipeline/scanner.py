@@ -109,15 +109,25 @@ def fallback_parse_filename(path: Path) -> tuple[str, str, str, str]:
 
 
 def list_drive_folders(base_dir: str = "/content/drive/MyDrive") -> list[str]:
-    """Return full paths of non-hidden top-level folders inside base_dir (for Drive quick-pick)."""
+    """Return full paths of non-hidden top-level folders in MyDrive (and Othercomputers if mounted)."""
     root = Path(clean_str(base_dir))
-    if not root.exists() or not root.is_dir():
-        return []
-    return [
-        str(item)
-        for item in sorted(root.iterdir())
-        if item.is_dir() and not item.name.startswith(".")
-    ]
+    folders: list[str] = []
+    if root.exists() and root.is_dir():
+        folders.extend(
+            str(item)
+            for item in sorted(root.iterdir())
+            if item.is_dir() and not item.name.startswith(".")
+        )
+
+    # Also surface folders synced via Google Drive Desktop ("Computers / Meine Computer")
+    other_computers = root.parent / "Othercomputers"
+    if base_dir == "/content/drive/MyDrive" and other_computers.exists() and other_computers.is_dir():
+        for comp in sorted(other_computers.iterdir()):
+            if comp.is_dir() and not comp.name.startswith("."):
+                for sub in sorted(comp.iterdir()):
+                    if sub.is_dir() and not sub.name.startswith("."):
+                        folders.append(str(sub))
+    return folders
 
 
 def inspect_source_dir(source_dir: str) -> str:
