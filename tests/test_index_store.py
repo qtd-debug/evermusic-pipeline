@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pipeline.gemini_client import parse_gemini_json
 from pipeline.index_store import (
     find_orphans,
     get_index_path,
@@ -14,7 +15,7 @@ from pipeline.index_store import (
     resolve_collision,
     save_index_atomic,
 )
-from pipeline.processor import build_target_path
+from pipeline.processor import build_target_path, validate_source_target_dirs
 
 
 class TestIndexStore(unittest.TestCase):
@@ -85,6 +86,15 @@ class TestCollisionResolution(unittest.TestCase):
             resolved = resolve_collision(out_path, "src/b.flac", index, tgt)
             self.assertEqual(resolved, tgt / "Artist" / "Album" / "01 - Track (2).mp3")
 
+    def test_reserved_in_flight_targets_prevent_parallel_collision(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tgt = Path(td)
+            out_path = tgt / "Artist" / "Album" / "01 - Track.mp3"
+            reserved = {"Artist/Album/01 - Track.mp3"}
+
+            resolved = resolve_collision(out_path, "src/b.flac", {}, tgt, reserved=reserved)
+            self.assertEqual(resolved, tgt / "Artist" / "Album" / "01 - Track (2).mp3")
+
 
 class TestOrphanCleanup(unittest.TestCase):
     def test_find_and_remove_orphans_without_touching_valid_files(self) -> None:
@@ -137,6 +147,25 @@ class TestBuildTargetPath(unittest.TestCase):
             build_target_path(root, "Various Artists", "Bonobo", "_Singles", "", "", "Kerala", ".mp3"),
             Path("/tgt/Bonobo/_Singles/Kerala.mp3"),
         )
+
+
+class TestSafetyAndGeminiParsing(unittest.TestCase):
+    def test_validate_source_target_dirs_blocks_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            src = base / "Musik_Originale"
+            tgt = base / "Musik_Evermusic"
+            self.assertIsNone(validate_source_target_dirs(src, tgt))
+            self.assertIsNotNone(validate_source_target_dirs(src, src))
+            self.assertIsNotNone(validate_source_target_dirs(src, src / "nested"))
+            self.assertIsNotNone(validate_source_target_dirs(tgt / "nested", tgt))
+
+    def test_parse_gemini_json_handles_plain_and_fenced(self) -> None:
+        self.assertEqual(parse_gemini_json('{"a.flac": {"title": "X"}}'), {"a.flac": {"title": "X"}})
+        fenced = '```json\n{"a.flac": {"title": "Y"}}\n```'
+        self.assertEqual(parse_gemini_json(fenced), {"a.flac": {"title": "Y"}})
+        with self.assertRaises(ValueError):
+            parse_gemini_json('["not", "a", "dict"]')
 
 
 if __name__ == "__main__":

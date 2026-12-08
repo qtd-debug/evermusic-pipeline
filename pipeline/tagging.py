@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import IMAGE_EXTS
+from .utils import retry_io
 
 
 def extract_and_resize_cover(
@@ -53,9 +54,13 @@ def extract_and_resize_cover(
         return folder_cover_cache[folder_key]
 
     cover_bytes: bytes | None = None
+    try:
+        entries = retry_io(lambda: list(orig_parent.iterdir()))
+    except OSError:
+        entries = []
     candidates = [
         p
-        for p in orig_parent.iterdir()
+        for p in entries
         if p.is_file() and not p.name.startswith("._") and p.suffix.lower() in IMAGE_EXTS
     ]
     priority = ["cover", "folder", "front", "artwork", "album"]
@@ -96,7 +101,6 @@ def write_tags_and_cover(file_path: Path, meta: dict[str, Any], cover_bytes: byt
             tags = ID3(file_path)
         except ID3NoHeaderError:
             tags = ID3()
-        tags.delall("APIC")
         tags["TIT2"] = TIT2(encoding=3, text=title)
         tags["TPE1"] = TPE1(encoding=3, text=artist)
         tags["TPE2"] = TPE2(encoding=3, text=album_artist)
@@ -106,6 +110,7 @@ def write_tags_and_cover(file_path: Path, meta: dict[str, Any], cover_bytes: byt
         if disc:
             tags["TPOS"] = TPOS(encoding=3, text=disc)
         if cover_bytes:
+            tags.delall("APIC")
             tags["APIC"] = APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=cover_bytes)
         tags.save(file_path, v2_version=3)
 

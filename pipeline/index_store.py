@@ -42,15 +42,17 @@ def resolve_collision(
     rel_path: str,
     index: dict[str, dict[str, Any]],
     tgt_root: Path,
+    reserved: set[str] | None = None,
 ) -> Path:
     """Avoid overwriting another source's output file by appending ' (2)', ' (3)', ..."""
     claimed = {meta.get("target_rel"): src for src, meta in index.items()}
+    reserved_set = reserved or set()
     candidate = out_path
     counter = 2
     while True:
         rel_cand = str(candidate.relative_to(tgt_root))
         owner = claimed.get(rel_cand)
-        if owner == rel_path or (not candidate.exists() and owner is None):
+        if rel_cand not in reserved_set and (owner == rel_path or (not candidate.exists() and owner is None)):
             return candidate
         candidate = out_path.with_name(f"{out_path.stem} ({counter}){out_path.suffix}")
         counter += 1

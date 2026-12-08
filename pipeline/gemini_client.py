@@ -13,6 +13,19 @@ GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_BATCH_SIZE = 25
 
 
+def parse_gemini_json(raw_text: str | None) -> dict[str, Any]:
+    """Parse Gemini JSON response, tolerating optional markdown code fences."""
+    text = (raw_text or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 2 and lines[-1].strip().startswith("```"):
+            text = "\n".join(lines[1:-1]).strip()
+    parsed = json.loads(text)
+    if not isinstance(parsed, dict):
+        raise ValueError("Gemini-Antwort ist kein JSON-Objekt.")
+    return parsed
+
+
 def enrich_table_with_gemini(
     df,
     progress: Callable[..., Any] | None = None,
@@ -65,16 +78,32 @@ def enrich_table_with_gemini(
             f"{json.dumps(batch, ensure_ascii=False)}"
         )
         try:
-            resp = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=prompt,
-                config={"response_mime_type": "application/json"},
-            )
-            suggestions = json.loads(resp.text)
+            suggestions: dict[str, Any] = {}
+            last_err: Exception | None = None
+            for attempt in range(3):
+                try:
+                    resp = client.models.generate_content(
+                        model=GEMINI_MODEL,
+                        contents=prompt,
+                        config={"response_mime_type": "application/json"},
+                    )
+                    suggestions = parse_gemini_json(resp.text)
+                    last_err = None
+                    break
+                except Exception as exc:
+                    last_err = exc
+                    err_str = str(exc)
+                    is_transient = any(code in err_str for code in ("429", "500", "503", "RESOURCE_EXHAUSTED", "UNAVAILABLE"))
+                    if not is_transient or attempt == 2:
+                        raise
+                    time.sleep(3.0 * (attempt + 1))
+            if last_err is not None:
+                raise last_err
+
             for idx, row in df.iterrows():
                 rp = clean_str(row["Quellpfad"])
-                if rp in suggestions:
-                    s = suggestions[rp]
+                s = suggestions.get(rp)
+                if isinstance(s, dict):
                     df.at[idx, "AlbumArtist"] = clean_str(s.get("album_artist"), clean_str(row["AlbumArtist"]))
                     df.at[idx, "Artist"] = clean_str(s.get("artist"), clean_str(row["Artist"]))
                     df.at[idx, "Album"] = clean_str(s.get("album"), clean_str(row["Album"]))

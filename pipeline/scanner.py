@@ -62,27 +62,30 @@ def fast_probe_audio(path: Path) -> dict[str, Any]:
             "-show_streams",
             str(path),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode == 0 and res.stdout:
-            data = json.loads(res.stdout)
-            for s in data.get("streams", []):
-                if s.get("codec_type") == "audio":
-                    codec = s.get("codec_name", "unknown").lower()
-                    break
-            raw_tags = data.get("format", {}).get("tags", {}) or {}
-            for s in data.get("streams", []):
-                if s.get("codec_type") == "audio" and s.get("tags"):
-                    raw_tags.update(s.get("tags"))
-            for k, v in raw_tags.items():
-                kl = k.lower()
-                if kl in {"artist", "album", "title"} and kl not in tags:
-                    tags[kl] = str(v).strip()
-                elif kl in {"album_artist", "albumartist"} and "albumartist" not in tags:
-                    tags["albumartist"] = str(v).strip()
-                elif kl in {"track", "tracknumber"} and "tracknumber" not in tags:
-                    tags["tracknumber"] = str(v).strip()
-                elif kl in {"disc", "discnumber"} and "discnumber" not in tags:
-                    tags["discnumber"] = str(v).strip()
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            if res.returncode == 0 and res.stdout:
+                data = json.loads(res.stdout)
+                for s in data.get("streams", []):
+                    if s.get("codec_type") == "audio":
+                        codec = s.get("codec_name", "unknown").lower()
+                        break
+                raw_tags = data.get("format", {}).get("tags", {}) or {}
+                for s in data.get("streams", []):
+                    if s.get("codec_type") == "audio" and s.get("tags"):
+                        raw_tags.update(s.get("tags"))
+                for k, v in raw_tags.items():
+                    kl = k.lower()
+                    if kl in {"artist", "album", "title"} and kl not in tags:
+                        tags[kl] = str(v).strip()
+                    elif kl in {"album_artist", "albumartist"} and "albumartist" not in tags:
+                        tags["albumartist"] = str(v).strip()
+                    elif kl in {"track", "tracknumber"} and "tracknumber" not in tags:
+                        tags["tracknumber"] = str(v).strip()
+                    elif kl in {"disc", "discnumber"} and "discnumber" not in tags:
+                        tags["discnumber"] = str(v).strip()
+        except Exception:
+            pass
 
     return {"codec": codec, "tags": tags}
 
@@ -180,7 +183,7 @@ def scan_library(
     cue_folders: set[str] = set()
 
     for root, dirs, files in os.walk(scan_root):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         if any(f.lower().endswith(".cue") for f in files):
             cue_folders.add(root)
         for fname in sorted(files):
@@ -195,20 +198,28 @@ def scan_library(
 
     skipped = 0
     to_probe: list[tuple[Path, str]] = []
-    for fpath in all_files:
+    remaining_after_batch = 0
+    limit = int(max_tracks or 0)
+    tgt_root = Path(clean_str(target_dir))
+
+    for idx_pos, fpath in enumerate(all_files):
         rel_path = str(fpath.relative_to(src_root))
-        sig = file_signature(fpath)
-        if not force_rescan and rel_path in index and index[rel_path].get("sig") == sig:
-            if (Path(target_dir) / index[rel_path]["target_rel"]).exists():
+        if limit > 0 and len(to_probe) >= limit:
+            # Fast in-memory count of remaining unindexed files (avoids thousands of FUSE stat calls)
+            for rem_path in all_files[idx_pos:]:
+                rem_rel = str(rem_path.relative_to(src_root))
+                if force_rescan or rem_rel not in index:
+                    remaining_after_batch += 1
+                else:
+                    skipped += 1
+            break
+
+        if not force_rescan and rel_path in index:
+            sig = file_signature(fpath)
+            if index[rel_path].get("sig") == sig and (tgt_root / index[rel_path]["target_rel"]).exists():
                 skipped += 1
                 continue
         to_probe.append((fpath, rel_path))
-
-    remaining_after_batch = 0
-    limit = int(max_tracks or 0)
-    if limit > 0 and len(to_probe) > limit:
-        remaining_after_batch = len(to_probe) - limit
-        to_probe = to_probe[:limit]
 
     def probe_worker(item: tuple[Path, str]) -> dict[str, Any]:
         fpath, rel_path = item

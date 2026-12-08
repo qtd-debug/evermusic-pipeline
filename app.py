@@ -24,6 +24,7 @@ from pipeline.scanner import (
     list_subfolders_choices,
     scan_library,
 )
+from pipeline.utils import clean_str, to_bool
 
 CUSTOM_CSS = """
 .step-card {
@@ -98,14 +99,51 @@ def enrich_table_ui(df, progress=gr.Progress()):
     return enrich_table_with_gemini(df=df, progress=progress)
 
 
-def run_processing_ui(df, source_dir: str, target_dir: str, codec_choice: str, progress=gr.Progress()):
+def run_processing_ui(
+    df,
+    source_dir: str,
+    target_dir: str,
+    codec_choice: str,
+    max_workers: int,
+    progress=gr.Progress(),
+):
     return run_processing(
         df=df,
         source_dir=source_dir,
         target_dir=target_dir,
         codec_choice=codec_choice,
+        max_workers=int(max_workers or 3),
         progress=progress,
     )
+
+
+def bulk_edit_table(df, new_album_artist: str, new_album: str):
+    """Overwrite AlbumArtist and/or Album for all currently checked rows."""
+    if df is None or len(df) == 0:
+        return df, "Tabelle ist leer."
+    aa = clean_str(new_album_artist)
+    alb = clean_str(new_album)
+    if not aa and not alb:
+        return df, "Bitte mindestens AlbumArtist oder Album eingeben."
+    df = df.copy()
+    count = 0
+    for idx, row in df.iterrows():
+        if to_bool(row["Verarbeiten"]):
+            if aa:
+                df.at[idx, "AlbumArtist"] = aa
+            if alb:
+                df.at[idx, "Album"] = alb
+            count += 1
+    return df, f"Bulk-Edit auf {count} markierte Tracks angewendet."
+
+
+def set_all_selected(df, selected: bool):
+    """Check or uncheck all rows in the preview table."""
+    if df is None or len(df) == 0:
+        return df
+    df = df.copy()
+    df["Verarbeiten"] = selected
+    return df
 
 
 def create_app() -> gr.Blocks:
@@ -203,6 +241,13 @@ def create_app() -> gr.Blocks:
                             label="Bereits verarbeitete Dateien erneut scannen (Force)",
                             value=False,
                         )
+                    workers_slider = gr.Slider(
+                        label="Parallele Worker beim Konvertieren (empfohlen: 3)",
+                        minimum=1,
+                        maximum=4,
+                        step=1,
+                        value=3,
+                    )
 
                 scan_btn = gr.Button("🔍 Schritt 2: Ausgewählten Ordner scannen", variant="primary", size="lg")
                 scan_status = gr.Textbox(
@@ -231,6 +276,21 @@ def create_app() -> gr.Blocks:
                         if has_gemini_key
                         else "ℹ️ Optional: Für KI-Tagging `GEMINI_API_KEY` in den Colab-Secrets hinterlegen.",
                     )
+
+                with gr.Accordion("✏️ Bulk-Edit & Auswahl (für alle angehakten Zeilen)", open=False):
+                    with gr.Row():
+                        bulk_aa_input = gr.Textbox(
+                            label="AlbumArtist überschreiben (z. B. Various Artists)",
+                            placeholder="Leer lassen = unverändert",
+                        )
+                        bulk_album_input = gr.Textbox(
+                            label="Album überschreiben",
+                            placeholder="Leer lassen = unverändert",
+                        )
+                    with gr.Row():
+                        bulk_apply_btn = gr.Button("Auf markierte Zeilen anwenden")
+                        select_all_btn = gr.Button("☑️ Alle anhaken")
+                        select_none_btn = gr.Button("☐ Alle abwählen")
 
                 preview_df = gr.Dataframe(
                     headers=COLUMNS,
@@ -286,10 +346,17 @@ def create_app() -> gr.Blocks:
                 inputs=[source_input, target_input, subfolder_dd, codec_dd, passthrough_cb, rescan_cb, max_tracks_num],
                 outputs=[preview_df, scan_status],
             )
+            bulk_apply_btn.click(
+                bulk_edit_table,
+                inputs=[preview_df, bulk_aa_input, bulk_album_input],
+                outputs=[preview_df, scan_status],
+            )
+            select_all_btn.click(lambda df: set_all_selected(df, True), inputs=[preview_df], outputs=[preview_df])
+            select_none_btn.click(lambda df: set_all_selected(df, False), inputs=[preview_df], outputs=[preview_df])
             gemini_btn.click(enrich_table_ui, inputs=[preview_df], outputs=[preview_df, scan_status])
             run_btn.click(
                 run_processing_ui,
-                inputs=[preview_df, source_input, target_input, codec_dd],
+                inputs=[preview_df, source_input, target_input, codec_dd, workers_slider],
                 outputs=[run_log],
             )
 
