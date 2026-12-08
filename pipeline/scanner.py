@@ -162,14 +162,13 @@ def walk_audio_files(scan_root: Path) -> tuple[list[Path], set[str], list[str]]:
     all_files: list[Path] = []
     cue_folders: set[str] = set()
     walk_errors: list[str] = []
-    seen_dirs: set[tuple[int, int]] = set()
+    seen_dirs: set[str] = set()
 
     stack: list[Path] = [scan_root]
     while stack:
         current = stack.pop()
         try:
-            st = retry_io(current.stat)
-            dir_key = (st.st_dev, st.st_ino)
+            dir_key = str(current.resolve())
             if dir_key in seen_dirs:
                 continue
             seen_dirs.add(dir_key)
