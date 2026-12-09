@@ -1,6 +1,8 @@
-"""Gradio UI & entry point for the Evermusic Cloud-Pipeline."""
+"""Gradio UI & entry point for the Evermusic Cloud-Pipeline (Are.na Design Language)."""
 
 from __future__ import annotations
+
+import inspect
 
 import gradio as gr
 
@@ -26,30 +28,520 @@ from pipeline.scanner import (
 )
 from pipeline.utils import clean_str, to_bool
 
+ARENA_FONT_SANS = [
+    "Helvetica Neue",
+    "Inter",
+    "-apple-system",
+    "BlinkMacSystemFont",
+    "Helvetica",
+    "Arial",
+    "sans-serif",
+]
+ARENA_FONT_MONO = [
+    "ui-monospace",
+    "SFMono-Regular",
+    "SF Mono",
+    "Menlo",
+    "Monaco",
+    "Consolas",
+    "monospace",
+]
+
 CUSTOM_CSS = """
-.step-card {
-    border: 1px solid var(--border-color-primary);
-    border-radius: 12px;
-    padding: 16px 18px;
-    margin-bottom: 14px;
-    background: var(--background-fill-secondary);
+/* === Are.na Minimalist Design System === */
+:root,
+.gradio-container,
+.dark .gradio-container {
+    --body-background-fill: #ffffff !important;
+    --background-fill-primary: #ffffff !important;
+    --background-fill-secondary: #fafafa !important;
+    --border-color-primary: #e5e5e5 !important;
+    --border-color-accent: #111111 !important;
+    --body-text-color: #1a1a1a !important;
+    --body-text-color-subdued: #666666 !important;
+    --block-background-fill: #ffffff !important;
+    --block-border-color: #e5e5e5 !important;
+    --block-border-width: 1px !important;
+    --block-radius: 2px !important;
+    --block-shadow: none !important;
+    --block-label-text-color: #666666 !important;
+    --block-label-background-fill: transparent !important;
+    --block-title-text-color: #1a1a1a !important;
+    --input-background-fill: #ffffff !important;
+    --input-border-color: #d8d8d8 !important;
+    --input-border-color-focus: #111111 !important;
+    --input-border-width: 1px !important;
+    --input-radius: 2px !important;
+    --input-shadow: none !important;
+    --input-shadow-focus: none !important;
+    --button-primary-background-fill: #111111 !important;
+    --button-primary-background-fill-hover: #2a2a2a !important;
+    --button-primary-border-color: #111111 !important;
+    --button-primary-text-color: #ffffff !important;
+    --button-secondary-background-fill: #ffffff !important;
+    --button-secondary-background-fill-hover: #f5f5f5 !important;
+    --button-secondary-border-color: #d8d8d8 !important;
+    --button-secondary-text-color: #1a1a1a !important;
+    --button-cancel-background-fill: #ffffff !important;
+    --button-cancel-background-fill-hover: #fef2f2 !important;
+    --button-cancel-border-color: #d98282 !important;
+    --button-cancel-text-color: #b42318 !important;
+    --button-border-width: 1px !important;
+    --button-large-radius: 2px !important;
+    --button-small-radius: 2px !important;
+    --shadow-drop: none !important;
+    --shadow-drop-lg: none !important;
+    --shadow-inset: none !important;
+    --color-accent: #111111 !important;
+    --color-accent-soft: #f5f5f5 !important;
+    --table-border-color: #e5e5e5 !important;
+    --table-even-background-fill: #ffffff !important;
+    --table-odd-background-fill: #fafafa !important;
+    --table-row-focus: #f3f4f6 !important;
+    --checkbox-background-color-selected: #111111 !important;
+    --checkbox-border-color-selected: #111111 !important;
+    --checkbox-border-color: #cfcfcf !important;
+    --checkbox-border-radius: 2px !important;
+    --slider-color: #111111 !important;
 }
-.step-header h3 {
-    margin-top: 0 !important;
-    margin-bottom: 4px !important;
+
+body,
+.gradio-container {
+    background-color: #ffffff !important;
+    color: #1a1a1a !important;
+    font-family: "Helvetica Neue", Inter, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif !important;
+    -webkit-font-smoothing: antialiased;
 }
-.step-header p {
-    margin-top: 0 !important;
-    opacity: 0.85;
+
+.gradio-container {
+    max-width: 1120px !important;
+    margin: 0 auto !important;
+    padding: 28px 24px 64px 24px !important;
+}
+
+/* Strip residual shadows and large radii across Gradio 4/5/6 */
+.gradio-container * {
+    box-shadow: none !important;
+}
+
+/* Top Bar */
+.arena-topbar {
+    border-bottom: 1px solid #e5e5e5;
+    padding-bottom: 18px;
+    margin-bottom: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px 24px;
+}
+
+.arena-brand {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.arena-title {
+    font-size: 20px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    color: #111111;
+    margin: 0;
+    line-height: 1.2;
+}
+
+.arena-subtitle {
+    font-size: 13px;
+    color: #666666;
+    margin: 0;
+    line-height: 1.45;
+}
+
+.arena-meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.arena-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.03em;
+    color: #444444;
+    background: #fafafa;
+    border: 1px solid #e5e5e5;
+    border-radius: 2px;
+    padding: 4px 9px;
+    line-height: 1.2;
+}
+
+.arena-dot {
+    font-size: 10px;
+    line-height: 1;
+}
+
+.arena-dot-green {
+    color: #17ac10;
+}
+
+.arena-dot-muted {
+    color: #999999;
+}
+
+/* Tabs */
+.gradio-container .tab-nav {
+    border-bottom: 1px solid #e5e5e5 !important;
+    margin-bottom: 24px !important;
+    gap: 24px !important;
+    background: transparent !important;
+}
+
+.gradio-container .tab-nav button {
+    border: none !important;
+    border-bottom: 2px solid transparent !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    color: #777777 !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0.01em !important;
+    padding: 10px 2px !important;
+    margin-bottom: -1px !important;
+    transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.gradio-container .tab-nav button:hover {
+    color: #111111 !important;
+}
+
+.gradio-container .tab-nav button.selected {
+    color: #111111 !important;
+    border-bottom: 2px solid #111111 !important;
+    background: transparent !important;
+}
+
+/* Step Sections */
+.arena-section {
+    border: 1px solid #e5e5e5 !important;
+    border-radius: 2px !important;
+    background: #ffffff !important;
+    padding: 24px 26px !important;
+    margin-bottom: 22px !important;
+}
+
+.arena-section > .styler,
+.arena-section .form {
+    background: transparent !important;
+    border: none !important;
+}
+
+.arena-step-head {
+    border-bottom: 1px solid #efefef;
+    padding-bottom: 12px;
+    margin-bottom: 18px !important;
+}
+
+.arena-step-head-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 4px;
+}
+
+.arena-step-title {
+    font-size: 15px;
+    font-weight: 500;
+    color: #111111;
+    letter-spacing: -0.01em;
+    margin: 0;
+}
+
+.arena-step-index {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+    color: #777777;
+    margin-right: 6px;
+}
+
+.arena-step-tag {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    color: #888888;
+    letter-spacing: 0.03em;
+}
+
+.arena-step-desc {
+    font-size: 13px;
+    color: #666666;
+    margin: 0;
+    line-height: 1.5;
+}
+
+/* Status Bars & Inline Hints */
+.arena-status-bar {
+    background: #fafafa !important;
+    border: 1px solid #e5e5e5 !important;
+    border-radius: 2px !important;
+    padding: 10px 14px !important;
+    margin: 10px 0 14px 0 !important;
+}
+
+.arena-status-bar p {
+    margin: 0 !important;
+    font-size: 12.5px !important;
+    color: #333333 !important;
+    line-height: 1.5 !important;
+}
+
+.arena-status-bar code {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace !important;
+    font-size: 12px !important;
+    background: #f0f0f0 !important;
+    color: #1a1a1a !important;
+    padding: 1px 5px !important;
+    border-radius: 2px !important;
+}
+
+.arena-inline-hint {
+    display: flex;
+    align-items: center;
+    padding: 8px 12px !important;
+    background: #fafafa !important;
+    border: 1px solid #e5e5e5 !important;
+    border-radius: 2px !important;
+}
+
+.arena-inline-hint p {
+    margin: 0 !important;
+    font-size: 12.5px !important;
+    color: #555555 !important;
+}
+
+.arena-inline-hint code {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace !important;
+    font-size: 11.5px !important;
+    background: #efefef !important;
+    padding: 1px 5px !important;
+    border-radius: 2px !important;
+}
+
+/* Inputs, Dropdowns, Accordions */
+.gradio-container label span,
+.gradio-container .block > label > span {
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    color: #555555 !important;
+    letter-spacing: 0.01em !important;
+}
+
+.gradio-container input[type="text"],
+.gradio-container input[type="number"],
+.gradio-container textarea,
+.gradio-container select {
+    border: 1px solid #d8d8d8 !important;
+    border-radius: 2px !important;
+    background: #ffffff !important;
+    color: #1a1a1a !important;
+    font-size: 13px !important;
+}
+
+.gradio-container input:focus,
+.gradio-container textarea:focus {
+    border-color: #111111 !important;
+    outline: none !important;
+}
+
+.arena-mono input,
+.arena-mono textarea {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace !important;
+    font-size: 12.5px !important;
+    line-height: 1.55 !important;
+    background: #fafafa !important;
+    color: #1a1a1a !important;
+}
+
+/* Buttons */
+.gradio-container button.primary {
+    background: #111111 !important;
+    color: #ffffff !important;
+    border: 1px solid #111111 !important;
+    border-radius: 2px !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0.01em !important;
+    padding: 10px 18px !important;
+    transition: background-color 0.12s ease;
+}
+
+.gradio-container button.primary:hover {
+    background: #2b2b2b !important;
+    border-color: #2b2b2b !important;
+}
+
+.gradio-container button.secondary {
+    background: #ffffff !important;
+    color: #1a1a1a !important;
+    border: 1px solid #d8d8d8 !important;
+    border-radius: 2px !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    padding: 9px 14px !important;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.gradio-container button.secondary:hover {
+    background: #f5f5f5 !important;
+    border-color: #b8b8b8 !important;
+}
+
+.gradio-container button.stop {
+    background: #ffffff !important;
+    color: #b42318 !important;
+    border: 1px solid #d98282 !important;
+    border-radius: 2px !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    padding: 10px 18px !important;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.gradio-container button.stop:hover {
+    background: #fef2f2 !important;
+    border-color: #b42318 !important;
+}
+
+/* Accordions */
+.gradio-container .accordion {
+    border: 1px solid #e5e5e5 !important;
+    border-radius: 2px !important;
+    background: #fafafa !important;
+    margin-top: 12px !important;
+    margin-bottom: 12px !important;
+}
+
+.gradio-container .accordion > button {
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    color: #444444 !important;
+    padding: 10px 14px !important;
+}
+
+/* Dataframe */
+.gradio-container table {
+    border-collapse: collapse !important;
+    font-size: 12.5px !important;
+}
+
+.gradio-container th {
+    background: #fafafa !important;
+    color: #555555 !important;
+    font-weight: 500 !important;
+    border-bottom: 1px solid #e5e5e5 !important;
+    font-size: 11.5px !important;
+    letter-spacing: 0.02em !important;
+}
+
+.gradio-container td {
+    border-color: #efefef !important;
+    color: #1a1a1a !important;
+}
+
+/* Footer subtle */
+.gradio-container footer {
+    margin-top: 32px !important;
+    opacity: 0.55;
 }
 """
+
+
+def _format_source_status(raw: str) -> str:
+    """Format inspect_source_dir output in calm Are.na typography without emojis."""
+    text = raw.strip()
+    if text.startswith("✅"):
+        body = text[1:].strip()
+        return f'<span class="arena-dot arena-dot-green">●</span> {body}'
+    if text.startswith("⚠️"):
+        body = text[1:].strip()
+        return f'<span class="arena-dot arena-dot-muted">○</span> {body}'
+    return f'<span class="arena-dot arena-dot-muted">○</span> {text}'
+
+
+def _step_header_html(index: str, title: str, tag: str, description: str) -> str:
+    """Render a typographic 01–04 step header in Are.na style."""
+    return (
+        '<div class="arena-step-head">'
+        '<div class="arena-step-head-row">'
+        f'<h3 class="arena-step-title"><span class="arena-step-index">{index} /</span>{title}</h3>'
+        f'<span class="arena-step-tag">{tag}</span>'
+        "</div>"
+        f'<p class="arena-step-desc">{description}</p>'
+        "</div>"
+    )
+
+
+def build_arena_theme() -> gr.themes.Base:
+    """Create a calm monochrome Are.na-inspired Gradio theme with Gradio 4/5/6 safety."""
+    try:
+        theme = gr.themes.Base(
+            font=ARENA_FONT_SANS,
+            font_mono=ARENA_FONT_MONO,
+        )
+    except TypeError:
+        theme = gr.themes.Base()
+
+    try:
+        theme = theme.set(
+            body_background_fill="#ffffff",
+            background_fill_primary="#ffffff",
+            background_fill_secondary="#fafafa",
+            border_color_primary="#e5e5e5",
+            body_text_color="#1a1a1a",
+            body_text_color_subdued="#666666",
+            block_background_fill="#ffffff",
+            block_border_color="#e5e5e5",
+            block_border_width="1px",
+            block_radius="2px",
+            block_shadow="none",
+            input_background_fill="#ffffff",
+            input_border_color="#d8d8d8",
+            input_border_color_focus="#111111",
+            input_radius="2px",
+            input_shadow="none",
+            button_primary_background_fill="#111111",
+            button_primary_background_fill_hover="#2a2a2a",
+            button_primary_border_color="#111111",
+            button_primary_text_color="#ffffff",
+            button_secondary_background_fill="#ffffff",
+            button_secondary_background_fill_hover="#f5f5f5",
+            button_secondary_border_color="#d8d8d8",
+            button_secondary_text_color="#1a1a1a",
+            button_cancel_background_fill="#ffffff",
+            button_cancel_background_fill_hover="#fef2f2",
+            button_cancel_border_color="#d98282",
+            button_cancel_text_color="#b42318",
+            button_large_radius="2px",
+            button_small_radius="2px",
+            shadow_drop="none",
+            shadow_drop_lg="none",
+            shadow_inset="none",
+        )
+    except TypeError:
+        # Fallback if a specific Gradio version renames a theme token; CUSTOM_CSS enforces styling.
+        pass
+    return theme
 
 
 def refresh_drive_and_subfolders(source_dir: str):
     """Refresh top-level MyDrive folders, source status, and album/subfolder choices."""
     drive_folders = list_drive_folders()
     subs = list_subfolders_choices(source_dir)
-    status = inspect_source_dir(source_dir)
+    status = _format_source_status(inspect_source_dir(source_dir))
     selected_drive = source_dir if source_dir in drive_folders else None
     return (
         gr.update(choices=drive_folders, value=selected_drive),
@@ -62,14 +554,14 @@ def on_drive_folder_pick(picked_folder: str | None, current_source: str):
     """Apply a quick-picked Drive folder to the source path and refresh its subfolders."""
     new_source = picked_folder or current_source
     subs = list_subfolders_choices(new_source)
-    status = inspect_source_dir(new_source)
+    status = _format_source_status(inspect_source_dir(new_source))
     return new_source, gr.update(choices=subs, value=subs[0]), status
 
 
 def on_source_dir_check(source_dir: str):
     """Check manually entered source path and refresh subfolder choices."""
     subs = list_subfolders_choices(source_dir)
-    status = inspect_source_dir(source_dir)
+    status = _format_source_status(inspect_source_dir(source_dir))
     return gr.update(choices=subs, value=subs[0]), status
 
 
@@ -122,8 +614,8 @@ def run_processing_ui(
     if log.startswith("Fertig!"):
         empty_df = pd.DataFrame(columns=COLUMNS)
         next_hint = (
-            "✅ Durchgang abgeschlossen! Tabelle wurde automatisch geleert – "
-            "klicke jetzt auf „🔍 Schritt 2: Ausgewählten Ordner scannen“ für den nächsten Batch."
+            "● Durchgang abgeschlossen — Tabelle automatisch geleert. "
+            "Starte „02 / Ordner scannen“ für den nächsten Batch."
         )
         return log, empty_df, next_hint
     return log, df, gr.update()
@@ -158,85 +650,119 @@ def set_all_selected(df, selected: bool):
     return df
 
 
-def create_app() -> gr.Blocks:
-    """Build and return the guided 4-step Gradio Blocks application."""
+def create_app(theme=None, css: str | None = None) -> gr.Blocks:
+    """Build and return the guided 4-step Gradio Blocks application in Are.na style."""
     has_gemini_key = bool(load_gemini_api_key())
     initial_drive_folders = list_drive_folders()
     initial_subs = list_subfolders_choices(DEFAULT_SOURCE_DIR)
-    initial_status = inspect_source_dir(DEFAULT_SOURCE_DIR)
+    initial_status = _format_source_status(inspect_source_dir(DEFAULT_SOURCE_DIR))
 
-    with gr.Blocks(title="Evermusic Library Pipeline") as demo:
-        gr.Markdown(
-            """
-            # 🎵 Evermusic Cloud-Pipeline
-            **Sicherer Read-Only-Workflow:** Deine Originaldateien werden **niemals** verändert oder gelöscht.
-            Du kannst problemlos mit **2–3 Test-Alben** starten – bereits verarbeitete Tracks werden später automatisch übersprungen.
+    gemini_pill = (
+        '<span class="arena-pill"><span class="arena-dot arena-dot-green">●</span>GEMINI AKTIV</span>'
+        if has_gemini_key
+        else '<span class="arena-pill"><span class="arena-dot arena-dot-muted">○</span>GEMINI INAKTIV</span>'
+    )
+
+    blocks_kwargs: dict = {"title": "Evermusic Cloud-Pipeline"}
+    if theme is not None:
+        blocks_kwargs["theme"] = theme
+    if css is not None:
+        blocks_kwargs["css"] = css
+
+    with gr.Blocks(**blocks_kwargs) as demo:
+        gr.HTML(
+            f"""
+            <div class="arena-topbar">
+                <div class="arena-brand">
+                    <h1 class="arena-title">Evermusic Cloud-Pipeline</h1>
+                    <p class="arena-subtitle">
+                        Read-Only-Workflow für Google Drive → Evermusic. Originaldateien bleiben unverändert;
+                        verarbeitete Tracks werden automatisch übersprungen.
+                    </p>
+                </div>
+                <div class="arena-meta-strip">
+                    <span class="arena-pill"><span class="arena-dot arena-dot-green">●</span>READ-ONLY QUELLE</span>
+                    {gemini_pill}
+                    <span class="arena-pill">BATCH · AUTO-SKIP</span>
+                </div>
+            </div>
             """
         )
 
-        with gr.Tab("🎵 Musik verarbeiten"):
-            # --- SCHRITT 1 ---
-            with gr.Group(elem_classes=["step-card"]):
-                gr.Markdown(
-                    """
-                    ### Schritt 1 · Ordner & Test-Album auswählen
-                    Wähle deinen Musik-Ordner aus Google Drive (oder gib den Pfad direkt ein) und entscheide, ob du nur ein Test-Album oder alles scannen willst.
-                    """,
-                    elem_classes=["step-header"],
+        with gr.Tab("Pipeline"):
+            # --- 01 / QUELLE ---
+            with gr.Group(elem_classes=["arena-section"]):
+                gr.HTML(
+                    _step_header_html(
+                        "01",
+                        "Quelle",
+                        "READ-ONLY",
+                        "Musik-Ordner aus Google Drive wählen und optional auf ein einzelnes Test-Album oder einen Unterordner eingrenzen.",
+                    )
                 )
                 with gr.Row():
                     drive_picker_dd = gr.Dropdown(
-                        label="Schnellauswahl aus deinem Google Drive (MyDrive)",
+                        label="Google Drive Ordner (MyDrive / Computer)",
                         choices=initial_drive_folders,
                         value=DEFAULT_SOURCE_DIR if DEFAULT_SOURCE_DIR in initial_drive_folders else None,
                         allow_custom_value=False,
                         interactive=True,
                         scale=4,
                     )
-                    refresh_drive_btn = gr.Button("🔄 Drive-Ordner neu laden", scale=1)
+                    refresh_drive_btn = gr.Button("Drive-Ordner aktualisieren", scale=1)
 
-                source_status_md = gr.Markdown(initial_status)
+                source_status_md = gr.Markdown(initial_status, elem_classes=["arena-status-bar"])
 
                 with gr.Row():
                     subfolder_dd = gr.Dropdown(
-                        label="Was möchtest du testen / verarbeiten?",
+                        label="Umfang / Unterordner",
                         choices=initial_subs,
                         value=initial_subs[0],
                         scale=4,
                     )
-                    check_src_btn = gr.Button("📂 Unterordner aktualisieren", scale=1)
+                    check_src_btn = gr.Button("Unterordner prüfen", scale=1)
 
-                with gr.Accordion("📁 Pfade manuell anpassen (Quell- & Zielordner)", open=False):
+                with gr.Accordion("Manuelle Pfade — Quell- & Zielordner", open=False):
                     with gr.Row():
                         source_input = gr.Textbox(
                             label="Quellordner (Read-Only Backup)",
                             value=DEFAULT_SOURCE_DIR,
+                            elem_classes=["arena-mono"],
                         )
                         target_input = gr.Textbox(
-                            label="Zielordner (fertige Evermusic-Bibliothek)",
+                            label="Zielordner (Evermusic-Bibliothek)",
                             value=DEFAULT_TARGET_DIR,
+                            elem_classes=["arena-mono"],
                         )
 
-            # --- SCHRITT 2 ---
-            with gr.Group(elem_classes=["step-card"]):
-                gr.Markdown(
-                    """
-                    ### Schritt 2 · Scannen & Vorschau erstellen
-                    Liest alle vorhandenen Tags und erkennt automatisch, was konvertiert (z. B. FLAC/WAV → MP3) und was verlustfrei übernommen wird.
-                    """,
-                    elem_classes=["step-header"],
+            # --- 02 / SCAN ---
+            with gr.Group(elem_classes=["arena-section"]):
+                gr.HTML(
+                    _step_header_html(
+                        "02",
+                        "Scan",
+                        "BATCH 250 · SMART-PASSTHROUGH",
+                        "Liest vorhandene Audio-Tags und erkennt automatisch Lossless-Konvertierung (FLAC/WAV → MP3) sowie verlustfreies Passthrough.",
+                    )
                 )
                 with gr.Row():
                     max_tracks_num = gr.Number(
-                        label="Max. neue Tracks pro Durchgang (0 = alle auf einmal; empfohlen: 200–300)",
+                        label="Max. neue Tracks pro Batch (0 = alle · empfohlen: 200–300)",
                         value=250,
                         minimum=0,
                         step=50,
                         precision=0,
+                        scale=2,
+                    )
+                    scan_btn = gr.Button(
+                        "02 / Ordner scannen",
+                        variant="primary",
+                        size="lg",
+                        scale=2,
                     )
 
                 with gr.Accordion(
-                    "⚙️ Qualitäts- & Scan-Einstellungen (Standard: MP3 320k · Smart-Passthrough aktiv)",
+                    "Qualitäts- & Scan-Einstellungen (Standard: MP3 320k · Smart-Passthrough · 3 Worker)",
                     open=False,
                 ):
                     with gr.Row():
@@ -261,35 +787,37 @@ def create_app() -> gr.Blocks:
                         value=3,
                     )
 
-                scan_btn = gr.Button("🔍 Schritt 2: Ausgewählten Ordner scannen", variant="primary", size="lg")
                 scan_status = gr.Textbox(
-                    label="Scan-Ergebnis",
-                    value="Noch nicht gescannt – wähle oben deinen Ordner und klicke auf Scannen.",
+                    label="Batch-Status",
+                    value="○ Noch nicht gescannt — Ordner in 01 wählen und „02 / Ordner scannen“ starten.",
                     interactive=False,
+                    elem_classes=["arena-mono"],
                 )
 
-            # --- SCHRITT 3 ---
-            with gr.Group(elem_classes=["step-card"]):
-                gr.Markdown(
-                    """
-                    ### Schritt 3 · Metadaten prüfen & bei Bedarf anpassen
-                    Jede Zelle in der Tabelle ist direkt editierbar. Über die Checkbox links bestimmst du, welche Tracks verarbeitet werden.
-                    """,
-                    elem_classes=["step-header"],
+            # --- 03 / REVIEW ---
+            with gr.Group(elem_classes=["arena-section"]):
+                gr.HTML(
+                    _step_header_html(
+                        "03",
+                        "Review",
+                        "EDITIERBARE TABELLE",
+                        "Alle Zellen sind direkt editierbar. Über die Checkbox links wird festgelegt, welche Tracks im Export verarbeitet werden.",
+                    )
                 )
                 with gr.Row():
                     gemini_btn = gr.Button(
-                        "✨ Unklare Tracks automatisch mit Gemini ergänzen",
+                        "Unklare Tracks mit Gemini ergänzen",
                         interactive=has_gemini_key,
                         scale=2,
                     )
                     gemini_hint = gr.Markdown(
-                        "✅ Gemini bereit (`GEMINI_API_KEY` aktiv)."
+                        '<span class="arena-dot arena-dot-green">●</span> Gemini bereit (`GEMINI_API_KEY` aktiv · `gemini-3.5-flash-lite`).'
                         if has_gemini_key
-                        else "ℹ️ Optional: Für KI-Tagging `GEMINI_API_KEY` in den Colab-Secrets hinterlegen.",
+                        else '<span class="arena-dot arena-dot-muted">○</span> Optional: `GEMINI_API_KEY` in den Colab-Secrets hinterlegen.',
+                        elem_classes=["arena-inline-hint"],
                     )
 
-                with gr.Accordion("✏️ Bulk-Edit & Auswahl (für alle angehakten Zeilen)", open=False):
+                with gr.Accordion("Bulk-Edit & Auswahl (für alle markierten Zeilen)", open=False):
                     with gr.Row():
                         bulk_aa_input = gr.Textbox(
                             label="AlbumArtist überschreiben (z. B. Various Artists)",
@@ -301,8 +829,8 @@ def create_app() -> gr.Blocks:
                         )
                     with gr.Row():
                         bulk_apply_btn = gr.Button("Auf markierte Zeilen anwenden")
-                        select_all_btn = gr.Button("☑️ Alle anhaken")
-                        select_none_btn = gr.Button("☐ Alle abwählen")
+                        select_all_btn = gr.Button("Alle auswählen")
+                        select_none_btn = gr.Button("Alle abwählen")
 
                 preview_df = gr.Dataframe(
                     headers=COLUMNS,
@@ -311,28 +839,30 @@ def create_app() -> gr.Blocks:
                     label="Track-Vorschau",
                 )
 
-            # --- SCHRITT 4 ---
-            with gr.Group(elem_classes=["step-card"]):
-                gr.Markdown(
-                    """
-                    ### Schritt 4 · Für Evermusic konvertieren & speichern
-                    Erzeugt die saubere Ordnerstruktur (`AlbumArtist/Album/01 - Title.ext`) inklusive komprimierter Cover im Zielordner.
-                    """,
-                    elem_classes=["step-header"],
+            # --- 04 / EXPORT ---
+            with gr.Group(elem_classes=["arena-section"]):
+                gr.HTML(
+                    _step_header_html(
+                        "04",
+                        "Export",
+                        "ALBUMARTIST / ALBUM / TRACK",
+                        "Erzeugt die saubere Evermusic-Ordnerstruktur inklusive komprimierter Cover im Zielordner und leert die Tabelle nach Abschluss.",
+                    )
                 )
                 run_btn = gr.Button(
-                    "🚀 Schritt 4: Markierte Tracks konvertieren & speichern",
+                    "04 / Markierte Tracks konvertieren & speichern",
                     variant="primary",
                     size="lg",
                 )
                 run_log = gr.Textbox(
                     label="Verarbeitungs-Log",
                     lines=10,
-                    placeholder="Hier erscheint nach dem Start das Protokoll pro Track...",
+                    placeholder="Protokoll pro Track erscheint hier nach dem Start...",
                     interactive=False,
+                    elem_classes=["arena-mono"],
                 )
 
-            # Event Wiring
+            # Event Wiring (1:1 preserved)
             refresh_drive_btn.click(
                 refresh_drive_and_subfolders,
                 inputs=[source_input],
@@ -372,26 +902,37 @@ def create_app() -> gr.Blocks:
                 outputs=[run_log, preview_df, scan_status],
             )
 
-        with gr.Tab("🧹 Cleanup (Verwaiste Dateien)"):
-            with gr.Group(elem_classes=["step-card"]):
-                gr.Markdown(
-                    """
-                    ### Verwaiste Dateien prüfen
-                    Findet Dateien in `Musik_Evermusic`, deren Original nicht mehr im Quellordner liegt.
-                    Es wird **niemals** etwas automatisch gelöscht – du entscheidest per Haken selbst.
-                    """,
-                    elem_classes=["step-header"],
+        with gr.Tab("Cleanup"):
+            with gr.Group(elem_classes=["arena-section"]):
+                gr.HTML(
+                    _step_header_html(
+                        "05",
+                        "Verwaiste Dateien",
+                        "MANUELLE PRÜFUNG",
+                        "Findet Dateien im Zielordner, deren Original nicht mehr in der Quelle existiert. Es wird nichts automatisch gelöscht — Auswahl erfolgt explizit per Checkbox.",
+                    )
                 )
-                orphan_btn = gr.Button("🔍 Verwaiste Dateien suchen")
-                orphan_status = gr.Textbox(label="Status", interactive=False)
+                orphan_btn = gr.Button("Verwaiste Dateien suchen")
+                orphan_status = gr.Textbox(
+                    label="Status",
+                    interactive=False,
+                    elem_classes=["arena-mono"],
+                )
                 orphan_df = gr.Dataframe(
                     headers=ORPHAN_COLUMNS,
                     datatype=["bool", "str", "str"],
                     interactive=True,
                     label="Gefundene verwaiste Dateien",
                 )
-                del_btn = gr.Button("🗑️ Markierte aus Musik_Evermusic löschen", variant="stop")
-                del_status = gr.Textbox(label="Ergebnis", interactive=False)
+                del_btn = gr.Button(
+                    "Markierte Dateien aus Zielordner löschen",
+                    variant="stop",
+                )
+                del_status = gr.Textbox(
+                    label="Ergebnis",
+                    interactive=False,
+                    elem_classes=["arena-mono"],
+                )
 
                 orphan_btn.click(check_orphans, inputs=[source_input, target_input], outputs=[orphan_df, orphan_status])
                 del_btn.click(delete_orphans, inputs=[orphan_df, target_input], outputs=[del_status])
@@ -400,13 +941,23 @@ def create_app() -> gr.Blocks:
 
 
 def main() -> None:
-    demo = create_app()
-    theme = gr.themes.Soft(primary_hue="indigo", neutral_hue="slate")
+    theme = build_arena_theme()
+    launch_params = inspect.signature(gr.Blocks.launch).parameters
+    if "theme" in launch_params and "css" in launch_params:
+        # Gradio 6+: theme and css are passed to launch()
+        demo = create_app()
+        try:
+            demo.launch(share=is_colab(), debug=False, theme=theme, css=CUSTOM_CSS)
+            return
+        except TypeError:
+            pass
+
+    # Gradio 4/5 fallback: theme and css are passed to Blocks()
     try:
-        demo.launch(share=is_colab(), debug=False, theme=theme, css=CUSTOM_CSS)
+        demo = create_app(theme=theme, css=CUSTOM_CSS)
     except TypeError:
-        # Fallback for Gradio 4/5 where theme/css are accepted on Blocks rather than launch()
-        demo.launch(share=is_colab(), debug=False)
+        demo = create_app()
+    demo.launch(share=is_colab(), debug=False)
 
 
 if __name__ == "__main__":
